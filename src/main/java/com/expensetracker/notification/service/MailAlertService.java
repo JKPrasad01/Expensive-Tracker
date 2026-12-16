@@ -1,0 +1,282 @@
+package com.expensetracker.notification.service;
+
+import com.expensetracker.entity.User;
+import com.expensetracker.exception.UserNotFoundException;
+import com.expensetracker.expense.entity.Expense;
+import com.expensetracker.expense.repository.ExpenseRepository;
+import com.expensetracker.notification.dto.AlertPreferenceRequest;
+import com.expensetracker.notification.dto.AlertPreferenceResponse;
+import com.expensetracker.notification.dto.ExpenseAlertPayload;
+import com.expensetracker.notification.dto.MailAlertLogResponse;
+import com.expensetracker.notification.entity.MailAlertLog;
+import com.expensetracker.notification.entity.MailAlertStatus;
+import com.expensetracker.notification.entity.UserAlertPreference;
+import com.expensetracker.notification.repository.MailAlertLogRepository;
+import com.expensetracker.notification.repository.UserAlertPreferenceRepository;
+import com.expensetracker.repository.UserRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.SimpleMailMessage;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class MailAlertService {
+
+    private static final BigDecimal DEFAULT_THRESHOLD = new BigDecimal("500.00");
+
+    private final UserAlertPreferenceRepository preferenceRepository;
+    private final MailAlertLogRepository alertLogRepository;
+    private final UserRepository userRepository;
+    private final ExpenseRepository expenseRepository;
+    private final ObjectProvider<JavaMailSender> mailSenderProvider;
+
+    @Value("${app.mail.enabled:true}")
+    private boolean mailEnabled;
+
+    @Value("${app.mail.from:noreply@expensetracker.local}")
+    private String fromEmail;
+
+    @Value("${spring.mail.username:}")
+    private String smtpUsername;
+
+    @Transactional
+    public AlertPreferenceResponse getPreferences(Long userId) {
+        UserAlertPreference pref = getOrCreatePreference(userId);
+        return toResponse(pref);
+    }
+
+    @Transactional
+    public AlertPreferenceResponse updatePreferences(Long userId, AlertPreferenceRequest request) {
+        UserAlertPreference pref = getOrCreatePreference(userId);
+        pref.setEmailNotificationsEnabled(request.isEmailNotificationsEnabled());
+        pref.setHighExpenseAlertEnabled(request.isHighExpenseAlertEnabled());
+        pref.setAlertThreshold(request.getAlertThreshold() != null ? request.getAlertThreshold() : DEFAULT_THRESHOLD);
+        pref.setWeeklyDigestEnabled(request.isWeeklyDigestEnabled());
+
+        String cleanEmail = request.getAlertEmail() != null && !request.getAlertEmail().isBlank()
+                ? request.getAlertEmail().trim()
+                : pref.getUser().getEmail();
+        pref.setAlertEmail(cleanEmail);
+
+        UserAlertPreference saved = preferenceRepository.save(pref);
+        return toResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MailAlertLogResponse> getAlertLogs(Long userId) {
+        return alertLogRepository.findTop50ByUserIdOrderByCreatedAtDesc(userId).stream()
+                .map(this::toLogResponse)
+                .toList();
+    }
+
+    @Async
+    @Transactional
+    public void sendExpenseCreatedAlert(ExpenseAlertPayload payload) {
+        UserAlertPreference pref = getOrCreatePreference(payload.userId());
+        String recipient = resolveRecipient(pref, payload.userEmail());
+
+        boolean isHighExpense = pref.isHighExpenseAlertEnabled()
+                && payload.amount() != null
+                && payload.amount().compareTo(pref.getAlertThreshold()) >= 0;
+
+        if (!pref.isEmailNotificationsEnabled() && !isHighExpense) {
+            return;
+        }
+
+        String alertType = isHighExpense ? "HIGH_EXPENSE_ALERT" : "EXPENSE_CREATED";
+        String subject = isHighExpense
+                ? "[ExpenseTrack Alert] High Expense Logged: $" + payload.amount() + " (" + payload.title() + ")"
+                : "[ExpenseTrack] New Expense Logged: " + payload.title();
+
+        String body = """
+                Hello %s,
+
+                A new expense was recorded in your ExpenseTrack account:
+
+                - Title: %s
+                - Category: %s
+                - Amount: $%s
+                - Date: %s
+                %s
+                Regards,
+                ExpenseTrack Alerts
+                """.formatted(
+                payload.userFullName(),
+                payload.title(),
+                payload.categoryName(),
+                payload.amount(),
+                payload.expenseDate(),
+                isHighExpense
+                        ? "\nNote: This expense met or exceeded your alert threshold of $" + pref.getAlertThreshold() + ".\n"
+                        : ""
+        );
+
+        dispatchAndLog(payload.userId(), recipient, alertType, subject, body);
+    }
+
+    @Transactional
+    public MailAlertLogResponse sendTestAlert(Long userId) {
+        UserAlertPreference pref = getOrCreatePreference(userId);
+        User user = pref.getUser();
+        String recipient = resolveRecipient(pref, user.getEmail());
+
+        String subject = "[ExpenseTrack] Test Mail Alert";
+        String body = """
+                Hello %s,
+
+                This is a test email alert from ExpenseTrack.
+                Your email notifications are %s, and your high-expense alert threshold is $%s.
+
+                Regards,
+                ExpenseTrack Alerts
+                """.formatted(
+                user.getFullName(),
+                pref.isEmailNotificationsEnabled() ? "ENABLED" : "DISABLED",
+                pref.getAlertThreshold()
+        );
+
+        MailAlertLog saved = dispatchAndLog(userId, recipient, "TEST_ALERT", subject, body);
+        return toLogResponse(saved);
+    }
+
+    @Transactional
+    public MailAlertLogResponse sendWeeklyDigestForUser(Long userId) {
+        UserAlertPreference pref = getOrCreatePreference(userId);
+        User user = pref.getUser();
+        String recipient = resolveRecipient(pref, user.getEmail());
+
+        LocalDate weekAgo = LocalDate.now().minusDays(7);
+        List<Expense> recent = expenseRepository.findAllByUserIdWithDetails(userId).stream()
+                .filter(e -> e.getExpenseDate() != null && !e.getExpenseDate().isBefore(weekAgo))
+                .toList();
+
+        BigDecimal weeklyTotal = recent.stream()
+                .map(Expense::getAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        String subject = "[ExpenseTrack] Weekly Expense Digest ($" + weeklyTotal + ")";
+        String body = """
+                Hello %s,
+
+                Here is your ExpenseTrack summary for the last 7 days (%s to %s):
+
+                - Expenses Logged: %d
+                - Total Spend: $%s
+
+                Regards,
+                ExpenseTrack Alerts
+                """.formatted(user.getFullName(), weekAgo, LocalDate.now(), recent.size(), weeklyTotal);
+
+        MailAlertLog saved = dispatchAndLog(userId, recipient, "WEEKLY_DIGEST", subject, body);
+        return toLogResponse(saved);
+    }
+
+    @Scheduled(cron = "0 0 9 * * MON")
+    @Transactional
+    public void runScheduledWeeklyDigests() {
+        List<UserAlertPreference> subscribers = preferenceRepository.findAllWithWeeklyDigestEnabled();
+        for (UserAlertPreference pref : subscribers) {
+            try {
+                sendWeeklyDigestForUser(pref.getUser().getId());
+            } catch (Exception ex) {
+                log.error("Failed scheduled weekly digest for user {}", pref.getUser().getId(), ex);
+            }
+        }
+    }
+
+    private MailAlertLog dispatchAndLog(Long userId, String recipient, String alertType, String subject, String body) {
+        MailAlertLog entry = new MailAlertLog();
+        entry.setUserId(userId);
+        entry.setRecipientEmail(recipient);
+        entry.setAlertType(alertType);
+        entry.setSubject(subject);
+        entry.setBody(body);
+
+        if (!isSmtpConfigured()) {
+            entry.setStatus(MailAlertStatus.SIMULATED_NO_SMTP);
+            entry.setErrorMessage("SMTP credentials not configured (set MAIL_USERNAME and MAIL_PASSWORD env vars to deliver real emails).");
+            log.info("Simulated mail alert [{}] to {}: {}", alertType, recipient, subject);
+            return alertLogRepository.save(entry);
+        }
+
+        try {
+            JavaMailSender sender = mailSenderProvider.getIfAvailable();
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(fromEmail);
+            message.setTo(recipient);
+            message.setSubject(subject);
+            message.setText(body);
+            sender.send(message);
+
+            entry.setStatus(MailAlertStatus.SENT);
+            log.info("Sent mail alert [{}] to {}", alertType, recipient);
+        } catch (Exception ex) {
+            entry.setStatus(MailAlertStatus.FAILED);
+            String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+            entry.setErrorMessage(msg.length() > 490 ? msg.substring(0, 490) : msg);
+            log.warn("Failed to send mail alert [{}] to {}: {}", alertType, recipient, msg);
+        }
+
+        return alertLogRepository.save(entry);
+    }
+
+    private UserAlertPreference getOrCreatePreference(Long userId) {
+        return preferenceRepository.findByUserId(userId).orElseGet(() -> {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> new UserNotFoundException("User not found with id: " + userId));
+            UserAlertPreference pref = new UserAlertPreference();
+            pref.setUser(user);
+            pref.setAlertEmail(user.getEmail());
+            return preferenceRepository.save(pref);
+        });
+    }
+
+    private String resolveRecipient(UserAlertPreference pref, String fallbackEmail) {
+        return pref.getAlertEmail() != null && !pref.getAlertEmail().isBlank()
+                ? pref.getAlertEmail()
+                : fallbackEmail;
+    }
+
+    private boolean isSmtpConfigured() {
+        return mailEnabled
+                && mailSenderProvider.getIfAvailable() != null
+                && smtpUsername != null
+                && !smtpUsername.isBlank();
+    }
+
+    private AlertPreferenceResponse toResponse(UserAlertPreference pref) {
+        return AlertPreferenceResponse.builder()
+                .emailNotificationsEnabled(pref.isEmailNotificationsEnabled())
+                .highExpenseAlertEnabled(pref.isHighExpenseAlertEnabled())
+                .alertThreshold(pref.getAlertThreshold())
+                .weeklyDigestEnabled(pref.isWeeklyDigestEnabled())
+                .alertEmail(resolveRecipient(pref, pref.getUser().getEmail()))
+                .smtpConfigured(isSmtpConfigured())
+                .build();
+    }
+
+    private MailAlertLogResponse toLogResponse(MailAlertLog logEntry) {
+        return MailAlertLogResponse.builder()
+                .id(logEntry.getId())
+                .recipientEmail(logEntry.getRecipientEmail())
+                .alertType(logEntry.getAlertType())
+                .subject(logEntry.getSubject())
+                .body(logEntry.getBody())
+                .status(logEntry.getStatus())
+                .errorMessage(logEntry.getErrorMessage())
+                .createdAt(logEntry.getCreatedAt())
+                .build();
+    }
+}

@@ -44,6 +44,26 @@ public class ResourceController {
         return ResponseEntity.status(response.getStatus()).body(response);
     }
 
+    @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<List<ResourceCreateResponse>>> getAllResources() {
+        return ResponseEntity.ok(resourceService.getAllResources());
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<ResourceCreateResponse>> updateResource(
+            @PathVariable Long id,
+            @Valid @RequestBody ResourceCreateRequest request) {
+        return ResponseEntity.ok(resourceService.updateResource(id, request));
+    }
+
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteResource(@PathVariable Long id) {
+        return ResponseEntity.ok(resourceService.deleteResource(id));
+    }
+
     @GetMapping("/hierarchy")
     public ResponseEntity<ApiResponse<List<ResourceHierarchyResponse>>> getResourceHierarchy() {
 

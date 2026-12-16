@@ -54,6 +54,10 @@ public class CustomUserDetailsService implements UserDetailsService {
         }
     }
 
+    public void evictAll() {
+        userCache.invalidateAll();
+    }
+
     private String normalizeEmail(String email) {
         return email == null ? null : email.trim().toLowerCase();
     }

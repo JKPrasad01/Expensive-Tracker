@@ -31,5 +31,11 @@ public class Role {
     @ManyToMany(mappedBy = "roles")
     private List<User> users;
 
-
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+            name = "role_resource_action",
+            joinColumns = @JoinColumn(name = "role_id"),
+            inverseJoinColumns = @JoinColumn(name = "resource_action_id")
+    )
+    private List<ResourceAction> resourceActions;
 }

@@ -8,6 +8,7 @@ import com.expensetracker.entity.Resource;
 import com.expensetracker.exception.ResourceNameAlreadyExistsException;
 import com.expensetracker.exception.ResourceNotFoundException;
 import com.expensetracker.mapper.ResourceMapper;
+import com.expensetracker.repository.ResourceActionRepository;
 import com.expensetracker.repository.ResourceRepository;
 import com.expensetracker.service.ResourceService;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ import java.util.stream.Collectors;
 public class ResourceServiceImpl implements ResourceService {
 
     private final ResourceRepository resourceRepository;
+    private final ResourceActionRepository resourceActionRepository;
     private final ResourceMapper resourceMapper;
 
     @Override
@@ -224,6 +226,72 @@ public class ResourceServiceImpl implements ResourceService {
                 .data(roots)
                 .status(HttpStatus.OK)
                 .message("success")
+                .build();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ApiResponse<List<ResourceCreateResponse>> getAllResources() {
+        List<ResourceCreateResponse> list = resourceRepository.findAllWithParent().stream()
+                .sorted(Comparator.comparing(Resource::getDisplayOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparing(Resource::getResourceName))
+                .map(resourceMapper::toCreateResponse)
+                .toList();
+
+        return ApiResponse.<List<ResourceCreateResponse>>builder()
+                .data(list)
+                .status(HttpStatus.OK)
+                .message("Resources fetched successfully")
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse<ResourceCreateResponse> updateResource(Long id, ResourceCreateRequest request) {
+        validateResourceName(request.getResourceName());
+        Resource resource = resourceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        Resource parent = null;
+        if (request.getParentId() != null) {
+            if (request.getParentId().equals(id)) {
+                throw new IllegalArgumentException("Resource cannot be its own parent");
+            }
+            parent = resourceRepository.findById(request.getParentId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Parent resource not found"));
+        }
+
+        resource.setResourceName(request.getResourceName().trim());
+        resource.setDisplayOrder(request.getDisplayOrder());
+        resource.setPath(request.getPath());
+        resource.setResourceType(request.getResourceType());
+        resource.setParent(parent);
+
+        Resource saved = resourceRepository.save(resource);
+        return ApiResponse.<ResourceCreateResponse>builder()
+                .data(resourceMapper.toCreateResponse(saved))
+                .status(HttpStatus.OK)
+                .message("Resource updated successfully")
+                .build();
+    }
+
+    @Override
+    @Transactional
+    public ApiResponse<Void> deleteResource(Long id) {
+        Resource resource = resourceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource not found"));
+
+        if (resourceActionRepository.existsByResourceId(id)) {
+            throw new IllegalArgumentException("Cannot delete resource while it has mapped permissions");
+        }
+        if (!resource.getChildren().isEmpty()) {
+            throw new IllegalArgumentException("Cannot delete resource while it has child resources");
+        }
+
+        resourceRepository.delete(resource);
+        return ApiResponse.<Void>builder()
+                .status(HttpStatus.OK)
+                .message("Resource deleted successfully")
                 .build();
     }
 

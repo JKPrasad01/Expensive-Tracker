@@ -12,6 +12,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -43,10 +44,15 @@ public class JwtService {
     }
 
     public String generateToken(String email, Long userId) {
+        return generateToken(email, userId, List.of());
+    }
+
+    public String generateToken(String email, Long userId, List<String> roles) {
 
         Map<String, Object> claims = new HashMap<>();
         claims.put(SecurityConstants.CLAIM_USER_ID, userId);
         claims.put(SecurityConstants.CLAIM_JTI, UUID.randomUUID().toString());
+        claims.put(SecurityConstants.CLAIM_ROLES, roles == null ? List.of() : roles);
 
         return Jwts.builder()
                 .claims(claims)

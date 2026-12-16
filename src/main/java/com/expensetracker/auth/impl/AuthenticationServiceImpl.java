@@ -11,6 +11,8 @@ import com.expensetracker.entity.User;
 import com.expensetracker.exception.RoleNotFoundException;
 import com.expensetracker.exception.UserAlreadyExistsException;
 import com.expensetracker.exception.UserNotFoundException;
+import com.expensetracker.expense.entity.Category;
+import com.expensetracker.expense.repository.CategoryRepository;
 import com.expensetracker.repository.RoleRepository;
 import com.expensetracker.repository.UserRepository;
 import com.expensetracker.security.CustomUserDetails;
@@ -38,6 +40,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
+    private final CategoryRepository categoryRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
@@ -80,10 +83,30 @@ public class AuthenticationServiceImpl implements AuthenticationService {
                     "Email or phone number already exists.");
         }
 
+        seedStarterCategories(savedUser);
+
         return toAuthResponse(savedUser);
     }
 
+    private void seedStarterCategories(User user) {
+        List<String[]> defaults = List.of(
+                new String[]{"Food & Dining", "Meals, groceries, and team lunches"},
+                new String[]{"Travel", "Flights, hotels, and local transit"},
+                new String[]{"Utilities", "Internet, phone, and office utilities"},
+                new String[]{"Software & Tools", "SaaS subscriptions and licenses"}
+        );
+        List<Category> starterCategories = defaults.stream().map(entry -> {
+            Category category = new Category();
+            category.setName(entry[0]);
+            category.setDescription(entry[1]);
+            category.setUser(user);
+            return category;
+        }).toList();
+        categoryRepository.saveAll(starterCategories);
+    }
+
     @Override
+    @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
 
         Authentication authentication = authenticationManager.authenticate(
@@ -94,15 +117,22 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         CustomUserDetails principal =
                 (CustomUserDetails) authentication.getPrincipal();
 
+        User user = findUserOrThrow(principal.getUserId());
+        List<String> roles = extractRoles(user);
+        List<String> permissions = extractPermissions(user);
+
         return AuthResponse.builder()
                 .token(jwtService.generateToken(
                         principal.getUsername(),
-                        principal.getUserId()))
+                        principal.getUserId(),
+                        roles))
                 .tokenType(SecurityConstants.BEARER_PREFIX.trim())
                 .expiresInMs(jwtService.getExpirationMs())
                 .userId(principal.getUserId())
                 .fullName(principal.getFullName())
                 .email(principal.getUsername())
+                .roles(roles)
+                .permissions(permissions)
                 .build();
     }
 
@@ -145,7 +175,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             user.setPhone(request.getPhone());
         }
 
-        if (request.getNewPassword() != null) {
+        if (request.getNewPassword() != null && !request.getNewPassword().isBlank()) {
 
             if (!passwordEncoder.matches(
                     request.getCurrentPassword(),
@@ -157,7 +187,12 @@ public class AuthenticationServiceImpl implements AuthenticationService {
             user.setPassword(passwordEncoder.encode(request.getNewPassword()));
         }
 
-        User savedUser = userRepository.save(user);
+        User savedUser;
+        try {
+            savedUser = userRepository.save(user);
+        } catch (DataIntegrityViolationException ex) {
+            throw new UserAlreadyExistsException("Phone number already exists.");
+        }
         customUserDetailsService.evict(savedUser.getEmail());
 
         return toProfileResponse(savedUser);
@@ -171,18 +206,24 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     }
 
     private AuthResponse toAuthResponse(User user) {
+        List<String> roles = extractRoles(user);
+        List<String> permissions = extractPermissions(user);
 
         return AuthResponse.builder()
-                .token(jwtService.generateToken(user.getEmail(), user.getId()))
+                .token(jwtService.generateToken(user.getEmail(), user.getId(), roles))
                 .tokenType(SecurityConstants.BEARER_PREFIX.trim())
                 .expiresInMs(jwtService.getExpirationMs())
                 .userId(user.getId())
                 .fullName(user.getFullName())
                 .email(user.getEmail())
+                .roles(roles)
+                .permissions(permissions)
                 .build();
     }
 
     private UserProfileResponse toProfileResponse(User user) {
+        List<String> roles = extractRoles(user);
+        List<String> permissions = extractPermissions(user);
 
         return UserProfileResponse.builder()
                 .id(user.getId())
@@ -190,11 +231,31 @@ public class AuthenticationServiceImpl implements AuthenticationService {
                 .email(user.getEmail())
                 .phone(user.getPhone())
                 .active(user.isActive())
-                .roles(user.getRoles()
-                        .stream()
-                        .map(Role::getRoleKey)
-                        .toList())
+                .roles(roles)
+                .permissions(permissions)
                 .build();
+    }
+
+    private List<String> extractRoles(User user) {
+        if (user.getRoles() == null) {
+            return List.of();
+        }
+        return user.getRoles().stream()
+                .map(Role::getRoleKey)
+                .distinct()
+                .toList();
+    }
+
+    private List<String> extractPermissions(User user) {
+        if (user.getRoles() == null) {
+            return List.of();
+        }
+        return user.getRoles().stream()
+                .filter(role -> role.getResourceActions() != null)
+                .flatMap(role -> role.getResourceActions().stream())
+                .map(ra -> ra.getResource().getResourceKey() + ":" + ra.getAction().getActionKey())
+                .distinct()
+                .toList();
     }
 
     private String normalizeEmail(String email) {

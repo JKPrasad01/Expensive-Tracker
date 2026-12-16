@@ -46,7 +46,10 @@ public class SecurityConfig {
                         .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                         .cacheControl(Customizer.withDefaults()))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/auth/register", "/auth/login").permitAll()
+                        .requestMatchers("/auth/register", "/auth/login", "/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/auth/me", "/auth/profile", "/auth/logout", "/users/me").authenticated()
+                        .requestMatchers("/api/v1/resources/hierarchy").authenticated()
+                        .requestMatchers("/users/**", "/api/role/**", "/api/v1/resources/**", "/api/permissions/**", "/api/actions/**").hasAuthority(com.expensetracker.security.SecurityConstants.ROLE_ADMIN)
                         .anyRequest().authenticated())
                 .authenticationProvider(authenticationProvider)
                 .addFilterBefore(

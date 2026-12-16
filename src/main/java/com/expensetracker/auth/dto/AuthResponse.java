@@ -16,4 +16,6 @@ public class AuthResponse {
     private Long userId;
     private String fullName;
     private String email;
+    private java.util.List<String> roles;
+    private java.util.List<String> permissions;
 }

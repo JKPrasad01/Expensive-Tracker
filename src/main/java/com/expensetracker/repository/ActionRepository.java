@@ -11,4 +11,6 @@ public interface ActionRepository extends JpaRepository<Action, Long> {
     boolean existsByActionNameIgnoreCase(String actionName);
 
     boolean existsByActionKeyIgnoreCase(String actionKey);
+
+    java.util.Optional<Action> findByActionKeyEqualsIgnoreCase(String actionKey);
 }

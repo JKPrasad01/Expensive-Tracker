@@ -16,4 +16,10 @@ public interface ResourceService {
             List<ResourceCreateRequest> requests);
 
     ApiResponse<List<ResourceHierarchyResponse>> getResourceHierarchy();
+
+    ApiResponse<List<ResourceCreateResponse>> getAllResources();
+
+    ApiResponse<ResourceCreateResponse> updateResource(Long id, ResourceCreateRequest request);
+
+    ApiResponse<Void> deleteResource(Long id);
 }

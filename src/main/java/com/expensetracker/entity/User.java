@@ -41,6 +41,7 @@ public class User {
     @NotBlank
     private String phone;
 
+    @Builder.Default
     @ColumnDefault("1")
     private boolean isActive=true;
 

@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:expensetracker_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=false;NON_KEYWORDS=USER
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    open-in-view: false
+    show-sql: false
+
+jwt:
+  secret: test-jwt-secret-key-at-least-32-bytes-long-for-hmac-sha256
+  expiration-ms: 1800000
+  issuer: expense-tracker

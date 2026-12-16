@@ -18,4 +18,5 @@ public class UserProfileResponse {
     private String phone;
     private boolean active;
     private List<String> roles;
+    private List<String> permissions;
 }
