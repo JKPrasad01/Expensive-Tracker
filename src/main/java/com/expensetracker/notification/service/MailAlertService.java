@@ -7,9 +7,11 @@ import com.expensetracker.expense.repository.ExpenseRepository;
 import com.expensetracker.notification.dto.AlertPreferenceRequest;
 import com.expensetracker.notification.dto.AlertPreferenceResponse;
 import com.expensetracker.notification.dto.ExpenseAlertPayload;
+import com.expensetracker.notification.dto.InAppNotificationResponse;
 import com.expensetracker.notification.dto.MailAlertLogResponse;
 import com.expensetracker.notification.entity.MailAlertLog;
 import com.expensetracker.notification.entity.MailAlertStatus;
+import com.expensetracker.notification.entity.NotificationSeverity;
 import com.expensetracker.notification.entity.UserAlertPreference;
 import com.expensetracker.notification.repository.MailAlertLogRepository;
 import com.expensetracker.notification.repository.UserAlertPreferenceRepository;
@@ -41,6 +43,7 @@ public class MailAlertService {
     private final UserRepository userRepository;
     private final ExpenseRepository expenseRepository;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    private final NotificationCenterService notificationCenterService;
 
     @Value("${app.mail.enabled:true}")
     private boolean mailEnabled;
@@ -70,6 +73,25 @@ public class MailAlertService {
                 : pref.getUser().getEmail();
         pref.setAlertEmail(cleanEmail);
 
+        if (request.getInAppNotificationsEnabled() != null) {
+            pref.setInAppNotificationsEnabled(request.getInAppNotificationsEnabled());
+        }
+        if (request.getPushNotificationsEnabled() != null) {
+            pref.setPushNotificationsEnabled(request.getPushNotificationsEnabled());
+        }
+        if (request.getNotifyOnExpenseCreate() != null) {
+            pref.setNotifyOnExpenseCreate(request.getNotifyOnExpenseCreate());
+        }
+        if (request.getNotifyOnExpenseUpdate() != null) {
+            pref.setNotifyOnExpenseUpdate(request.getNotifyOnExpenseUpdate());
+        }
+        if (request.getNotifyOnHighExpense() != null) {
+            pref.setNotifyOnHighExpense(request.getNotifyOnHighExpense());
+        }
+        if (request.getDigestNotificationEnabled() != null) {
+            pref.setDigestNotificationEnabled(request.getDigestNotificationEnabled());
+        }
+
         UserAlertPreference saved = preferenceRepository.save(pref);
         return toResponse(saved);
     }
@@ -85,6 +107,8 @@ public class MailAlertService {
     @Transactional
     public void sendExpenseCreatedAlert(ExpenseAlertPayload payload) {
         UserAlertPreference pref = getOrCreatePreference(payload.userId());
+        notificationCenterService.notifyExpenseActivity(payload, pref);
+
         String recipient = resolveRecipient(pref, payload.userEmail());
 
         boolean isHighExpense = pref.isHighExpenseAlertEnabled()
@@ -94,16 +118,23 @@ public class MailAlertService {
         if (!pref.isEmailNotificationsEnabled() && !isHighExpense) {
             return;
         }
+        if (payload.updated() && !pref.isNotifyOnExpenseUpdate() && !isHighExpense) {
+            return;
+        }
 
-        String alertType = isHighExpense ? "HIGH_EXPENSE_ALERT" : "EXPENSE_CREATED";
+        String alertType = isHighExpense
+                ? "HIGH_EXPENSE_ALERT"
+                : (payload.updated() ? "EXPENSE_UPDATED" : "EXPENSE_CREATED");
         String subject = isHighExpense
                 ? "[ExpenseTrack Alert] High Expense Logged: $" + payload.amount() + " (" + payload.title() + ")"
-                : "[ExpenseTrack] New Expense Logged: " + payload.title();
+                : (payload.updated()
+                        ? "[ExpenseTrack] Expense Updated: " + payload.title()
+                        : "[ExpenseTrack] New Expense Logged: " + payload.title());
 
         String body = """
                 Hello %s,
 
-                A new expense was recorded in your ExpenseTrack account:
+                %s in your ExpenseTrack account:
 
                 - Title: %s
                 - Category: %s
@@ -114,6 +145,7 @@ public class MailAlertService {
                 ExpenseTrack Alerts
                 """.formatted(
                 payload.userFullName(),
+                payload.updated() ? "An expense was updated" : "A new expense was recorded",
                 payload.title(),
                 payload.categoryName(),
                 payload.amount(),
@@ -124,6 +156,12 @@ public class MailAlertService {
         );
 
         dispatchAndLog(payload.userId(), recipient, alertType, subject, body);
+    }
+
+    @Transactional
+    public InAppNotificationResponse triggerTestPush(Long userId) {
+        UserAlertPreference pref = getOrCreatePreference(userId);
+        return notificationCenterService.sendTestPush(userId, pref);
     }
 
     @Transactional
@@ -180,6 +218,18 @@ public class MailAlertService {
                 """.formatted(user.getFullName(), weekAgo, LocalDate.now(), recent.size(), weeklyTotal);
 
         MailAlertLog saved = dispatchAndLog(userId, recipient, "WEEKLY_DIGEST", subject, body);
+        if (pref.isDigestNotificationEnabled() && (pref.isInAppNotificationsEnabled() || pref.isPushNotificationsEnabled())) {
+            notificationCenterService.publishNotification(
+                    userId,
+                    "WEEKLY_DIGEST",
+                    "Weekly Expense Digest Ready",
+                    String.format("%d expense(s) totaling $%s in the last 7 days.", recent.size(), weeklyTotal),
+                    NotificationSeverity.INFO,
+                    "/dashboard",
+                    pref.isInAppNotificationsEnabled(),
+                    pref.isPushNotificationsEnabled()
+            );
+        }
         return toLogResponse(saved);
     }
 
@@ -264,6 +314,13 @@ public class MailAlertService {
                 .weeklyDigestEnabled(pref.isWeeklyDigestEnabled())
                 .alertEmail(resolveRecipient(pref, pref.getUser().getEmail()))
                 .smtpConfigured(isSmtpConfigured())
+                .inAppNotificationsEnabled(pref.isInAppNotificationsEnabled())
+                .pushNotificationsEnabled(pref.isPushNotificationsEnabled())
+                .notifyOnExpenseCreate(pref.isNotifyOnExpenseCreate())
+                .notifyOnExpenseUpdate(pref.isNotifyOnExpenseUpdate())
+                .notifyOnHighExpense(pref.isNotifyOnHighExpense())
+                .digestNotificationEnabled(pref.isDigestNotificationEnabled())
+                .pushSubscriptionCount(notificationCenterService.getActivePushSubscriptionCount(pref.getUser().getId()))
                 .build();
     }
 

@@ -18,4 +18,11 @@ public class AlertPreferenceRequest {
 
     @Email(message = "Invalid alert email format")
     private String alertEmail;
+
+    private Boolean inAppNotificationsEnabled;
+    private Boolean pushNotificationsEnabled;
+    private Boolean notifyOnExpenseCreate;
+    private Boolean notifyOnExpenseUpdate;
+    private Boolean notifyOnHighExpense;
+    private Boolean digestNotificationEnabled;
 }

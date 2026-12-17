@@ -1,6 +1,6 @@
 package com.expensetracker.security;
 
-import com.expensetracker.security.JwtService;
+
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -46,14 +46,21 @@ public class JwtFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
 
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+        String token = null;
 
-        if (authHeader == null
-                || !authHeader.startsWith(SecurityConstants.BEARER_PREFIX)) {
+        if (authHeader != null && authHeader.startsWith(SecurityConstants.BEARER_PREFIX)) {
+            token = authHeader.substring(SecurityConstants.BEARER_PREFIX.length());
+        } else if ("/api/notifications/stream".equals(request.getServletPath())) {
+            String queryToken = request.getParameter("access_token");
+            if (queryToken != null && !queryToken.isBlank()) {
+                token = queryToken.trim();
+            }
+        }
+
+        if (token == null) {
             filterChain.doFilter(request, response);
             return;
         }
-
-        String token = authHeader.substring(SecurityConstants.BEARER_PREFIX.length());
 
         Claims claims;
         try {

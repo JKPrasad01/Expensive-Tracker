@@ -39,6 +39,24 @@ public class UserAlertPreference {
     @Column(name = "alert_email", length = 255)
     private String alertEmail;
 
+    @Column(name = "in_app_notifications_enabled", nullable = false)
+    private boolean inAppNotificationsEnabled = true;
+
+    @Column(name = "push_notifications_enabled", nullable = false)
+    private boolean pushNotificationsEnabled = true;
+
+    @Column(name = "notify_on_expense_create", nullable = false)
+    private boolean notifyOnExpenseCreate = true;
+
+    @Column(name = "notify_on_expense_update", nullable = false)
+    private boolean notifyOnExpenseUpdate = false;
+
+    @Column(name = "notify_on_high_expense", nullable = false)
+    private boolean notifyOnHighExpense = true;
+
+    @Column(name = "digest_notification_enabled", nullable = false)
+    private boolean digestNotificationEnabled = true;
+
     @Column(name = "updated_at")
     private Instant updatedAt;
 

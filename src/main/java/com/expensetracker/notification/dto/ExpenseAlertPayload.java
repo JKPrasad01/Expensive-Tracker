@@ -10,6 +10,7 @@ public record ExpenseAlertPayload(
         String title,
         BigDecimal amount,
         String categoryName,
-        LocalDate expenseDate
+        LocalDate expenseDate,
+        boolean updated
 ) {
 }

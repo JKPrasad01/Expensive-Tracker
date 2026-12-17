@@ -1,6 +1,7 @@
 package com.expensetracker.config;
 
 import com.expensetracker.security.JwtFilter;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -46,6 +47,7 @@ public class SecurityConfig {
                         .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                         .cacheControl(Customizer.withDefaults()))
                 .authorizeHttpRequests(auth -> auth
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/auth/register", "/auth/login", "/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers("/auth/me", "/auth/profile", "/auth/logout", "/users/me").authenticated()
                         .requestMatchers("/api/v1/resources/hierarchy").authenticated()

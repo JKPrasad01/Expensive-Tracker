@@ -18,4 +18,11 @@ public class AlertPreferenceResponse {
     private boolean weeklyDigestEnabled;
     private String alertEmail;
     private boolean smtpConfigured;
+    private boolean inAppNotificationsEnabled;
+    private boolean pushNotificationsEnabled;
+    private boolean notifyOnExpenseCreate;
+    private boolean notifyOnExpenseUpdate;
+    private boolean notifyOnHighExpense;
+    private boolean digestNotificationEnabled;
+    private long pushSubscriptionCount;
 }

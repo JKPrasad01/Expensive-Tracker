@@ -224,6 +224,60 @@ class SecurityAndExpenseIntegrationTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.alertType == 'TEST_ALERT')]").isNotEmpty())
                 .andExpect(jsonPath("$[?(@.alertType == 'WEEKLY_DIGEST')]").isNotEmpty());
+
+        // In-app & push notification configuration, test push, read/delete & IDOR isolation
+        mockMvc.perform(put("/api/alerts/preferences")
+                        .header("Authorization", "Bearer " + owner.getToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"emailNotificationsEnabled\":true,\"highExpenseAlertEnabled\":true,\"alertThreshold\":50.00,\"weeklyDigestEnabled\":true,\"alertEmail\":\"alerts@example.com\",\"inAppNotificationsEnabled\":true,\"pushNotificationsEnabled\":true,\"notifyOnExpenseCreate\":true,\"notifyOnExpenseUpdate\":true,\"notifyOnHighExpense\":true,\"digestNotificationEnabled\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inAppNotificationsEnabled").value(true))
+                .andExpect(jsonPath("$.pushNotificationsEnabled").value(true))
+                .andExpect(jsonPath("$.notifyOnExpenseUpdate").value(true));
+
+        MvcResult pushRes = mockMvc.perform(post("/api/notifications/test-push")
+                        .header("Authorization", "Bearer " + owner.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alertType").value("TEST_PUSH"))
+                .andExpect(jsonPath("$.read").value(false))
+                .andReturn();
+
+        Long notifId = objectMapper.readTree(pushRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + owner.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+
+        // Intruder cannot mark owner's notification as read
+        mockMvc.perform(patch("/api/notifications/" + notifId + "/read")
+                        .header("Authorization", "Bearer " + intruder.getToken()))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/api/notifications/" + notifId + "/read")
+                        .header("Authorization", "Bearer " + owner.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.read").value(true));
+
+        // Browser push subscription registration and removal
+        MvcResult subRes = mockMvc.perform(post("/api/notifications/push-subscriptions")
+                        .header("Authorization", "Bearer " + owner.getToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"deviceName\":\"Chrome Desktop\",\"endpoint\":\"browser-local://chrome-test-1\",\"userAgent\":\"TestAgent\",\"permissionState\":\"granted\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.deviceName").value("Chrome Desktop"))
+                .andReturn();
+
+        Long subId = objectMapper.readTree(subRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/notifications/push-subscriptions")
+                        .header("Authorization", "Bearer " + owner.getToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+
+        mockMvc.perform(delete("/api/notifications/push-subscriptions/" + subId)
+                        .header("Authorization", "Bearer " + owner.getToken()))
+                .andExpect(status().isNoContent());
     }
 
     private AuthResponse registerUser(String name, String email, String phone) throws Exception {

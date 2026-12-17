@@ -1,6 +1,7 @@
 package com.expensetracker.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -11,6 +12,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -193,6 +195,14 @@ public class GlobalExceptionHandler {
             HttpServletRequest request) {
 
         return buildErrorResponse(ex.getMessage(), HttpStatus.NOT_FOUND, request);
+    }
+
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    public ResponseEntity<Void> handleAsyncTimeout(HttpServletResponse response) {
+        if (response != null && response.isCommitted()) {
+            return null;
+        }
+        return ResponseEntity.noContent().build();
     }
 
     @ExceptionHandler(Exception.class)

@@ -59,15 +59,7 @@ public class ExpenseServiceImpl implements ExpenseService {
         expense.setUser(user);
 
         Expense saved = expenseRepository.save(expense);
-        mailAlertService.sendExpenseCreatedAlert(new ExpenseAlertPayload(
-                user.getId(),
-                user.getFullName(),
-                user.getEmail(),
-                saved.getTitle(),
-                saved.getAmount(),
-                category.getName(),
-                saved.getExpenseDate()
-        ));
+        mailAlertService.sendExpenseCreatedAlert(buildAlertPayload(user, saved, category, false));
         return mapToResponse(saved);
     }
 
@@ -88,16 +80,21 @@ public class ExpenseServiceImpl implements ExpenseService {
         expense.setCategory(category);
 
         Expense saved = expenseRepository.save(expense);
-        mailAlertService.sendExpenseCreatedAlert(new ExpenseAlertPayload(
+        mailAlertService.sendExpenseCreatedAlert(buildAlertPayload(user, saved, category, true));
+        return mapToResponse(saved);
+    }
+
+    private ExpenseAlertPayload buildAlertPayload(User user, Expense saved, Category category, boolean updated) {
+        return new ExpenseAlertPayload(
                 user.getId(),
                 user.getFullName(),
                 user.getEmail(),
                 saved.getTitle(),
                 saved.getAmount(),
                 category.getName(),
-                saved.getExpenseDate()
-        ));
-        return mapToResponse(saved);
+                saved.getExpenseDate(),
+                updated
+        );
     }
 
     @Override
