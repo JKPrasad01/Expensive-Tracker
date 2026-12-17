@@ -1,0 +1,12 @@
+
+services:
+  expense-tracker:
+    image: expense-tracker:latest
+    container_name: expense-tracker
+    ports:
+      - "${PORT:-8080}:${PORT:-8080}"
+    env_file:
+      - .env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    restart: unless-stopped
