@@ -48,7 +48,7 @@ public class SecurityConfig {
                         .cacheControl(Customizer.withDefaults()))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
-                        .requestMatchers("/auth/register", "/auth/login", "/actuator/health", "/actuator/info").permitAll()
+                        .requestMatchers("/auth/register", "/auth/register/send-otp", "/auth/login", "/auth/forgot-password", "/auth/reset-password", "/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers("/auth/me", "/auth/profile", "/auth/logout", "/users/me").authenticated()
                         .requestMatchers("/api/v1/resources/hierarchy").authenticated()
                         .requestMatchers("/users/**", "/api/role/**", "/api/v1/resources/**", "/api/permissions/**", "/api/actions/**", "/api/admin/**").hasAuthority(com.expensetracker.security.SecurityConstants.ROLE_ADMIN)

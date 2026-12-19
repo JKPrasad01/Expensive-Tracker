@@ -198,6 +198,36 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         return toProfileResponse(savedUser);
     }
 
+    @Override
+    @Transactional
+    public void resetPassword(String email, String newPassword) {
+        String normalizedEmail = normalizeEmail(email);
+        User user = userRepository.findByEmail(normalizedEmail)
+                .orElseThrow(() -> new UserNotFoundException("No account found for that email address."));
+        user.setPassword(passwordEncoder.encode(newPassword));
+        userRepository.save(user);
+        customUserDetailsService.evict(user.getEmail());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public void validateRegistrationAvailability(String email, String phone) {
+        String normalizedEmail = normalizeEmail(email);
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new UserAlreadyExistsException("Email already exists.");
+        }
+        if (phone != null && !phone.isBlank() && userRepository.existsByPhone(phone.trim())) {
+            throw new UserAlreadyExistsException("Phone number already exists.");
+        }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Optional<User> findActiveUserByEmail(String email) {
+        return userRepository.findByEmail(normalizeEmail(email))
+                .filter(User::isActive);
+    }
+
     private User findUserOrThrow(Long userId) {
 
         return userRepository.findById(userId)

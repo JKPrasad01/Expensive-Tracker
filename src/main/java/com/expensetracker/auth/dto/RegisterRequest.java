@@ -41,4 +41,6 @@ public class RegisterRequest {
             message = "Phone number must contain only digits and be 10 to 13 digits long"
     )
     private String phone;
+
+    private String otp;
 }

@@ -17,4 +17,10 @@ public interface AuthenticationService {
     UserProfileResponse getProfile(Long userId);
 
     UserProfileResponse updateProfile(Long userId, UpdateProfileRequest request);
+
+    void resetPassword(String email, String newPassword);
+
+    void validateRegistrationAvailability(String email, String phone);
+
+    java.util.Optional<com.expensetracker.entity.User> findActiveUserByEmail(String email);
 }
