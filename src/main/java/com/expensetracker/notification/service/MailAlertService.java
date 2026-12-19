@@ -18,7 +18,6 @@ import com.expensetracker.notification.repository.UserAlertPreferenceRepository;
 import com.expensetracker.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -250,33 +249,26 @@ public class MailAlertService {
         entry.setSubject(subject);
         entry.setBody(body);
 
-        Optional<MailConfigService.ActiveMailSender> activeSenderOpt;
+        Optional<MailConfigService.MailDispatcher> dispatcherOpt;
         try {
-            activeSenderOpt = mailConfigService.buildActiveMailSender();
+            dispatcherOpt = mailConfigService.buildActiveDispatcher();
         } catch (Exception ex) {
             entry.setStatus(MailAlertStatus.FAILED);
             String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
             entry.setErrorMessage(msg.length() > 490 ? msg.substring(0, 490) : msg);
-            log.warn("Failed to build SMTP mail sender for alert [{}]: {}", alertType, msg);
+            log.warn("Failed to build mail dispatcher for alert [{}]: {}", alertType, msg);
             return alertLogRepository.save(entry);
         }
 
-        if (activeSenderOpt.isEmpty()) {
+        if (dispatcherOpt.isEmpty()) {
             entry.setStatus(MailAlertStatus.SIMULATED_NO_SMTP);
-            entry.setErrorMessage("SMTP mail server is not configured. An administrator can configure it in Settings > Mail Server Configuration.");
+            entry.setErrorMessage("Outgoing email is not configured. An administrator can configure it in Settings > Mail Server Configuration.");
             log.info("Simulated mail alert [{}] to {}: {}", alertType, recipient, subject);
             return alertLogRepository.save(entry);
         }
 
         try {
-            MailConfigService.ActiveMailSender active = activeSenderOpt.get();
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(active.fromEmail());
-            message.setTo(recipient);
-            message.setSubject(subject);
-            message.setText(body);
-            active.sender().send(message);
-
+            dispatcherOpt.get().send(recipient, subject, body);
             entry.setStatus(MailAlertStatus.SENT);
             log.info("Sent mail alert [{}] to {}", alertType, recipient);
         } catch (Exception ex) {

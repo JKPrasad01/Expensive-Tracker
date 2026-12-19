@@ -19,6 +19,10 @@ public class SystemMailConfig {
     @Id
     private Long id = SINGLETON_ID;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "provider", length = 32)
+    private MailProvider provider = MailProvider.SMTP;
+
     @Column(name = "enabled", nullable = false)
     private boolean enabled = true;
 
@@ -36,6 +40,12 @@ public class SystemMailConfig {
 
     @Column(name = "from_email", length = 255)
     private String fromEmail;
+
+    @Column(name = "from_name", length = 120)
+    private String fromName;
+
+    @Column(name = "api_key_encrypted", length = 1024)
+    private String apiKeyEncrypted;
 
     @Column(name = "smtp_auth", nullable = false)
     private boolean smtpAuth = true;
