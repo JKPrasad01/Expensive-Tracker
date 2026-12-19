@@ -25,18 +25,6 @@ spring:
     init:
       mode: never
 
-  mail:
-    host: ${MAIL_HOST:smtp.gmail.com}
-    port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:}
-    password: ${MAIL_PASSWORD:}
-    properties:
-      mail:
-        smtp:
-          auth: ${MAIL_SMTP_AUTH:true}
-          starttls:
-            enable: ${MAIL_STARTTLS:true}
-
 server:
   port: ${PORT:8080}
 
@@ -46,9 +34,6 @@ jwt:
   issuer: ${JWT_ISSUER:expense-tracker}
 
 app:
-  mail:
-    enabled: ${MAIL_ENABLED:true}
-    from: ${MAIL_FROM:noreply@expensetracker.local}
   security:
     login:
       max-attempts: ${LOGIN_MAX_ATTEMPTS:5}

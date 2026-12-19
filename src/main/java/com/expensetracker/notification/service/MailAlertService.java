@@ -18,10 +18,7 @@ import com.expensetracker.notification.repository.UserAlertPreferenceRepository;
 import com.expensetracker.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -30,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 @RequiredArgsConstructor
@@ -42,17 +40,8 @@ public class MailAlertService {
     private final MailAlertLogRepository alertLogRepository;
     private final UserRepository userRepository;
     private final ExpenseRepository expenseRepository;
-    private final ObjectProvider<JavaMailSender> mailSenderProvider;
+    private final MailConfigService mailConfigService;
     private final NotificationCenterService notificationCenterService;
-
-    @Value("${app.mail.enabled:true}")
-    private boolean mailEnabled;
-
-    @Value("${app.mail.from:noreply@expensetracker.local}")
-    private String fromEmail;
-
-    @Value("${spring.mail.username:}")
-    private String smtpUsername;
 
     @Transactional
     public AlertPreferenceResponse getPreferences(Long userId) {
@@ -166,9 +155,16 @@ public class MailAlertService {
 
     @Transactional
     public MailAlertLogResponse sendTestAlert(Long userId) {
+        return sendTestAlertTo(userId, null);
+    }
+
+    @Transactional
+    public MailAlertLogResponse sendTestAlertTo(Long userId, String overrideRecipient) {
         UserAlertPreference pref = getOrCreatePreference(userId);
         User user = pref.getUser();
-        String recipient = resolveRecipient(pref, user.getEmail());
+        String recipient = overrideRecipient != null && !overrideRecipient.isBlank()
+                ? overrideRecipient.trim()
+                : resolveRecipient(pref, user.getEmail());
 
         String subject = "[ExpenseTrack] Test Mail Alert";
         String body = """
@@ -254,21 +250,32 @@ public class MailAlertService {
         entry.setSubject(subject);
         entry.setBody(body);
 
-        if (!isSmtpConfigured()) {
+        Optional<MailConfigService.ActiveMailSender> activeSenderOpt;
+        try {
+            activeSenderOpt = mailConfigService.buildActiveMailSender();
+        } catch (Exception ex) {
+            entry.setStatus(MailAlertStatus.FAILED);
+            String msg = ex.getMessage() != null ? ex.getMessage() : ex.getClass().getSimpleName();
+            entry.setErrorMessage(msg.length() > 490 ? msg.substring(0, 490) : msg);
+            log.warn("Failed to build SMTP mail sender for alert [{}]: {}", alertType, msg);
+            return alertLogRepository.save(entry);
+        }
+
+        if (activeSenderOpt.isEmpty()) {
             entry.setStatus(MailAlertStatus.SIMULATED_NO_SMTP);
-            entry.setErrorMessage("SMTP credentials not configured (set MAIL_USERNAME and MAIL_PASSWORD env vars to deliver real emails).");
+            entry.setErrorMessage("SMTP mail server is not configured. An administrator can configure it in Settings > Mail Server Configuration.");
             log.info("Simulated mail alert [{}] to {}: {}", alertType, recipient, subject);
             return alertLogRepository.save(entry);
         }
 
         try {
-            JavaMailSender sender = mailSenderProvider.getIfAvailable();
+            MailConfigService.ActiveMailSender active = activeSenderOpt.get();
             SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(fromEmail);
+            message.setFrom(active.fromEmail());
             message.setTo(recipient);
             message.setSubject(subject);
             message.setText(body);
-            sender.send(message);
+            active.sender().send(message);
 
             entry.setStatus(MailAlertStatus.SENT);
             log.info("Sent mail alert [{}] to {}", alertType, recipient);
@@ -300,10 +307,7 @@ public class MailAlertService {
     }
 
     private boolean isSmtpConfigured() {
-        return mailEnabled
-                && mailSenderProvider.getIfAvailable() != null
-                && smtpUsername != null
-                && !smtpUsername.isBlank();
+        return mailConfigService.isSmtpConfigured();
     }
 
     private AlertPreferenceResponse toResponse(UserAlertPreference pref) {
