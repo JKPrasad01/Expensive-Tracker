@@ -11,8 +11,6 @@ import com.expensetracker.entity.User;
 import com.expensetracker.exception.RoleNotFoundException;
 import com.expensetracker.exception.UserAlreadyExistsException;
 import com.expensetracker.exception.UserNotFoundException;
-import com.expensetracker.expense.entity.Category;
-import com.expensetracker.expense.repository.CategoryRepository;
 import com.expensetracker.repository.RoleRepository;
 import com.expensetracker.repository.UserRepository;
 import com.expensetracker.security.CustomUserDetails;
@@ -40,7 +38,6 @@ public class AuthenticationServiceImpl implements AuthenticationService {
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
-    private final CategoryRepository categoryRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final AuthenticationManager authenticationManager;
@@ -83,26 +80,7 @@ public class AuthenticationServiceImpl implements AuthenticationService {
                     "Email or phone number already exists.");
         }
 
-        seedStarterCategories(savedUser);
-
         return toAuthResponse(savedUser);
-    }
-
-    private void seedStarterCategories(User user) {
-        List<String[]> defaults = List.of(
-                new String[]{"Food & Dining", "Meals, groceries, and team lunches"},
-                new String[]{"Travel", "Flights, hotels, and local transit"},
-                new String[]{"Utilities", "Internet, phone, and office utilities"},
-                new String[]{"Software & Tools", "SaaS subscriptions and licenses"}
-        );
-        List<Category> starterCategories = defaults.stream().map(entry -> {
-            Category category = new Category();
-            category.setName(entry[0]);
-            category.setDescription(entry[1]);
-            category.setUser(user);
-            return category;
-        }).toList();
-        categoryRepository.saveAll(starterCategories);
     }
 
     @Override

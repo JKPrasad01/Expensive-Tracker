@@ -38,6 +38,13 @@ public class Category {
     @Column(name = "description")
     private String description;
 
+    @Column(name = "is_global")
+    private Boolean isGlobal = false;
+
+    public boolean isGlobalCategory() {
+        return Boolean.TRUE.equals(isGlobal);
+    }
+
     @CreationTimestamp
     @Column(
             name = "created_at",

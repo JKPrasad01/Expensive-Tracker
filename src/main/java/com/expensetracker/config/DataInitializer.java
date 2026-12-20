@@ -9,6 +9,7 @@ import com.expensetracker.expense.repository.ExpenseRepository;
 import com.expensetracker.repository.*;
 import com.expensetracker.security.SecurityConstants;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,7 @@ import java.util.List;
 
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class DataInitializer implements CommandLineRunner {
 
     private final RoleRepository roleRepository;
@@ -47,6 +49,7 @@ public class DataInitializer implements CommandLineRunner {
         User adminUser = seedAdminUser();
         User demoUser = seedDemoUser();
         seedDemoDataIfEmpty(adminUser, demoUser);
+        ensureSharedDefaultCategoriesAndDeduplicate(adminUser);
     }
 
     private void seedRole(String roleKey, String description) {
@@ -191,6 +194,71 @@ public class DataInitializer implements CommandLineRunner {
         saveExpense("Fiber Internet Bill", new BigDecimal("65.00"), today.minusMonths(1).withDayOfMonth(5), "Home office internet", userUtilities, demoUser);
         saveExpense("Airport Cab", new BigDecimal("42.00"), today.minusDays(7), "Airport transfer", userTravel, demoUser);
         saveExpense("Team Coffee & Snacks", new BigDecimal("28.75"), today.minusDays(2), "Sprint planning snacks", userFood, demoUser);
+    }
+
+    private void ensureSharedDefaultCategoriesAndDeduplicate(User adminUser) {
+        List<String[]> defaults = List.of(
+                new String[]{"Food & Dining", "Meals, groceries, and team lunches"},
+                new String[]{"Travel", "Flights, hotels, and local transit"},
+                new String[]{"Utilities", "Internet, phone, and office utilities"},
+                new String[]{"Software & Tools", "SaaS subscriptions and licenses"}
+        );
+
+        int mergedCount = 0;
+        for (String[] entry : defaults) {
+            String name = entry[0];
+            String description = entry[1];
+            List<Category> matches = categoryRepository.findAllByNameIgnoreCaseWithUser(name);
+
+            if (matches.isEmpty()) {
+                createGlobalCategory(name, description, adminUser);
+                continue;
+            }
+
+            // Prefer an already-global row, then admin-owned row, else oldest row
+            Category canonical = matches.stream()
+                    .filter(Category::isGlobalCategory)
+                    .findFirst()
+                    .or(() -> matches.stream()
+                            .filter(c -> c.getUser() != null && c.getUser().getId() == adminUser.getId())
+                            .findFirst())
+                    .orElse(matches.get(0));
+
+            for (Category duplicate : matches) {
+                if (!duplicate.getId().equals(canonical.getId())) {
+                    expenseRepository.reassignCategory(duplicate.getId(), canonical);
+                    categoryRepository.delete(duplicate);
+                    mergedCount++;
+                }
+            }
+            categoryRepository.flush();
+
+            boolean changed = false;
+            if (!canonical.isGlobalCategory()) {
+                canonical.setIsGlobal(true);
+                changed = true;
+            }
+            if (canonical.getUser() == null || canonical.getUser().getId() != adminUser.getId()) {
+                canonical.setUser(adminUser);
+                changed = true;
+            }
+            if (changed) {
+                categoryRepository.save(canonical);
+            }
+        }
+
+        if (mergedCount > 0) {
+            log.info("Merged and removed {} duplicate default category row(s) into shared global categories.", mergedCount);
+        }
+    }
+
+    private Category createGlobalCategory(String name, String description, User owner) {
+        Category category = new Category();
+        category.setName(name);
+        category.setDescription(description);
+        category.setIsGlobal(true);
+        category.setUser(owner);
+        return categoryRepository.save(category);
     }
 
     private Category createCategory(String name, String description, User owner) {

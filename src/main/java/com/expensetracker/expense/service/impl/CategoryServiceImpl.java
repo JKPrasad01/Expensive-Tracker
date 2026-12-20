@@ -35,13 +35,15 @@ public class CategoryServiceImpl implements CategoryService {
         User user = getCurrentUser();
         String trimmedName = request.getName().trim();
 
-        if (categoryRepository.existsByUserIdAndNameIgnoreCase(user.getId(), trimmedName)) {
+        if (categoryRepository.existsByIsGlobalTrueAndNameIgnoreCase(trimmedName)
+                || categoryRepository.existsByUserIdAndNameIgnoreCase(user.getId(), trimmedName)) {
             throw new IllegalArgumentException("Category already exists with name: " + trimmedName);
         }
 
         Category category = new Category();
         category.setName(trimmedName);
         category.setDescription(request.getDescription());
+        category.setIsGlobal(false);
         category.setUser(user);
 
         Category saved = categoryRepository.save(category);
@@ -55,10 +57,14 @@ public class CategoryServiceImpl implements CategoryService {
         Category category = categoryRepository.findByIdWithUser(id)
                 .orElseThrow(() -> new CategoryNotFoundException("Category not found"));
 
+        if (category.isGlobalCategory() && !isAdmin()) {
+            throw new AccessDeniedException("Default shared categories can only be modified by an administrator");
+        }
         enforceOwnershipOrAdmin(category.getUser().getId(), user);
 
         String trimmedName = request.getName().trim();
-        if (categoryRepository.existsByUserIdAndNameIgnoreCaseAndIdNot(category.getUser().getId(), trimmedName, id)) {
+        if (categoryRepository.existsByIsGlobalTrueAndNameIgnoreCaseAndIdNot(trimmedName, id)
+                || categoryRepository.existsByUserIdAndNameIgnoreCaseAndIdNot(category.getUser().getId(), trimmedName, id)) {
             throw new IllegalArgumentException("Category already exists with name: " + trimmedName);
         }
 
@@ -76,6 +82,9 @@ public class CategoryServiceImpl implements CategoryService {
         Category category = categoryRepository.findByIdWithUser(id)
                 .orElseThrow(() -> new CategoryNotFoundException("Category not found"));
 
+        if (category.isGlobalCategory() && !isAdmin()) {
+            throw new AccessDeniedException("Default shared categories can only be deleted by an administrator");
+        }
         enforceOwnershipOrAdmin(category.getUser().getId(), user);
 
         if (expenseRepository.existsByCategoryId(id)) {
@@ -92,7 +101,9 @@ public class CategoryServiceImpl implements CategoryService {
         Category category = categoryRepository.findByIdWithUser(id)
                 .orElseThrow(() -> new CategoryNotFoundException("Category not found"));
 
-        enforceOwnershipOrAdmin(category.getUser().getId(), user);
+        if (!category.isGlobalCategory()) {
+            enforceOwnershipOrAdmin(category.getUser().getId(), user);
+        }
         return mapToResponse(category);
     }
 
@@ -103,7 +114,7 @@ public class CategoryServiceImpl implements CategoryService {
         boolean orgScope = "all".equalsIgnoreCase(scope) && isAdmin();
         List<Category> categories = orgScope
                 ? categoryRepository.findAllWithUser()
-                : categoryRepository.findAllByUserIdWithUser(user.getId());
+                : categoryRepository.findAccessibleByUserIdWithUser(user.getId());
 
         return categories.stream()
                 .map(this::mapToResponse)
@@ -136,7 +147,8 @@ public class CategoryServiceImpl implements CategoryService {
         response.setName(category.getName());
         response.setDescription(category.getDescription());
         response.setUserId(category.getUser().getId());
-        response.setUserFullName(category.getUser().getFullName());
+        response.setUserFullName(category.isGlobalCategory() ? "Default (All Users)" : category.getUser().getFullName());
+        response.setGlobal(category.isGlobalCategory());
         response.setCreatedAt(category.getCreatedAt());
         return response;
     }

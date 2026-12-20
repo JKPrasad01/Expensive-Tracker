@@ -1,5 +1,6 @@
 package com.expensetracker.expense.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 import java.time.Instant;
 
@@ -10,5 +11,7 @@ public class CategoryResponse {
     private String description;
     private Long userId;
     private String userFullName;
+    @JsonProperty("isGlobal")
+    private boolean global;
     private Instant createdAt;
 }

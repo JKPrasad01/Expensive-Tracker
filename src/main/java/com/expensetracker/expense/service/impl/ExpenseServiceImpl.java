@@ -152,7 +152,7 @@ public class ExpenseServiceImpl implements ExpenseService {
 
         long categoryCount = orgScope
                 ? categoryRepository.count()
-                : categoryRepository.findAllByUserIdWithUser(user.getId()).size();
+                : categoryRepository.findAccessibleByUserIdWithUser(user.getId()).size();
 
         BigDecimal totalAmount = expenses.stream()
                 .map(Expense::getAmount)
@@ -213,7 +213,9 @@ public class ExpenseServiceImpl implements ExpenseService {
     private Category resolveAccessibleCategory(Integer categoryId, User currentUser) {
         Category category = categoryRepository.findByIdWithUser(categoryId)
                 .orElseThrow(() -> new CategoryNotFoundException("Category not found"));
-        enforceOwnershipOrAdmin(category.getUser().getId(), currentUser);
+        if (!category.isGlobalCategory()) {
+            enforceOwnershipOrAdmin(category.getUser().getId(), currentUser);
+        }
         return category;
     }
 
